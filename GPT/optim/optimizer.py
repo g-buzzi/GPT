@@ -4,11 +4,11 @@ from ..nn.modules.module import Module
 
 
 class Optimizer(ABC):
-    def __init__(self, modules: list[Module], learning_rate: float = 0.001) -> None:
+    def __init__(self, modules: list[Module], lr: float = 0.001) -> None:
         if self.__class__ == Optimizer:
             raise TypeError("Cannot instantiate abstract class Optimizer directly")
         self.params: list[Module] = modules
-        self.learning_rate: float = learning_rate
+        self.lr: float = lr
 
     @abstractmethod
     def step(self) -> None:

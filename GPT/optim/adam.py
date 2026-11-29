@@ -11,7 +11,7 @@ class Adam(Optimizer):
     def __init__(
         self,
         modules: list[Module],
-        learning_rate: float = 0.001,
+        lr: float = 0.001,
         betas: tuple[float, float] = (0.9, 0.999), # decay gradients
         eps: float = 1e-8, # avoids division by zero.
         accelerated: bool = False
@@ -20,7 +20,7 @@ class Adam(Optimizer):
             import GPT.operator.GPU as operator
         else:
             import GPT.operator.Sequential as operator
-        super().__init__(modules, learning_rate)
+        super().__init__(modules, lr)
         self.operator = operator
         self.beta1: float
         self.beta2: float

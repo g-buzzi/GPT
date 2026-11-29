@@ -74,7 +74,7 @@ model = GPT(
     accelerated=accelerated
 )
 
-optimizer = Adam([model], lr=lr, accelerated=accelerated)
+optimizer = Adam([model], learning_rate=lr, accelerated=accelerated)
 scheduler = WarmupCosineLR(optimizer, warmup_iters, lr_decay_iters, min_lr)
 monitor = TrainingMonitor(log_interval)
 metrics = MetricsLogger(os.path.join(out_dir, "metrics.json"))

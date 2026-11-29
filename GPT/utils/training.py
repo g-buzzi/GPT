@@ -1,7 +1,6 @@
 import logging
 import sys
 import time
-import cupy as np
 from GPT.optim import Optimizer
 from ..nn.modules.module import Module
 
@@ -20,16 +19,20 @@ def setup_logger(name: str = "train", level: int = logging.INFO) -> logging.Logg
     return logger
 
 
-def clip_grad_norm(model: Module, max_norm: float) -> float:
+def clip_grad_norm(model: Module, max_norm: float, accelerated: bool = False) -> float:
+    if accelerated:
+        import GPT.operator.GPU as operator
+    else:
+        import GPT.operator.Sequential as operator
     total_norm = 0.0
     grads = model.grads()
 
     for _, grad in grads.items():
         if grad is not None:
-            param_norm = float(np.linalg.norm(grad))
+            param_norm = float(operator.linalg.norm(grad))
             total_norm += param_norm**2
 
-    total_norm = float(np.sqrt(total_norm))
+    total_norm = float(operator.sqrt(total_norm))
 
     if total_norm > max_norm:
         clip_coef = max_norm / (total_norm + 1e-6)
@@ -69,7 +72,11 @@ class TrainingMonitor:
             return msg
         return None
 
-    def get_avg_loss(self, window: int = 100) -> float:
+    def get_avg_loss(self, window: int = 100, accelerated: bool = False) -> float:
+        if accelerated:
+            import GPT.operator.GPU as operator
+        else:
+            import GPT.operator.Sequential as operator
         if len(self.losses) == 0:
             return 0.0
-        return float(np.mean(self.losses[-window:]))
+        return float(operator.mean(self.losses[-window:]))
