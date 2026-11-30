@@ -151,7 +151,6 @@ def custom_matmul_smem(A: cp.ndarray, B: cp.ndarray):
              cp.int32(M), cp.int32(N), cp.int32(K),
              cp.int64(sA), cp.int64(sB)),
         )
-
     return C.reshape(output_shape)
 
 _SQRT_KERNEL_CODE = r"""
