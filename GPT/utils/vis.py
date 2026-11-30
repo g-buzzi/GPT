@@ -2,12 +2,16 @@ import json
 import os
 
 import matplotlib.pyplot as plt
-import cupy as np
 import hashlib
 
 
 class MetricsLogger:
-    def __init__(self, log_file: str = "metrics.json") -> None:
+    def __init__(self, log_file: str = "metrics.json", accelerated: bool = False) -> None:
+        if accelerated:
+            import cupy as operator
+        else:
+            import numpy as operator
+        self.operator = operator
         self.log_file: str = log_file
         self.metrics: dict[str, list[int | float | None]] = {
             "configs": {},
@@ -44,7 +48,7 @@ class MetricsLogger:
     def plot(self, save_path: str = "results.png") -> str:
         fig, axes = plt.subplots(2, 2, figsize=(12, 8))
 
-        iters = np.array(self.metrics["iterations"])
+        iters = self.operator.array(self.metrics["iterations"])
 
         axes[0, 0].plot(iters, self.metrics["train_loss"], "b-", alpha=0.7, label="train")
         if any(v is not None for v in self.metrics["val_loss"]):
@@ -79,7 +83,7 @@ class MetricsLogger:
             ]
             val_losses = [v for v in self.metrics["val_loss"] if v is not None]
             if len(val_losses) > 1:
-                axes[1, 1].plot(val_iters[1:], np.diff(val_losses), "purple", alpha=0.7)
+                axes[1, 1].plot(val_iters[1:], self.operator.diff(val_losses), "purple", alpha=0.7)
                 axes[1, 1].set_xlabel("iteration")
                 axes[1, 1].set_ylabel("val_loss_diff")
                 axes[1, 1].grid(True, alpha=0.3)

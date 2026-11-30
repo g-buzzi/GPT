@@ -96,8 +96,6 @@ class MultiHeadAttention(Module):
         # scores = QK^T / √d_k
         # ∂L/∂Q = ∂L/∂scores @ K / √d_k
         # ∂L/∂K = Q^T @ ∂L/∂scores / √d_k
-        print(f'dscores: {dscores.shape}')
-        print(f'dscores: {K.shape}')
         dQ = self.operator.matmul(dscores, K) / self.operator.sqrt(self.d_k)  # ∂L/∂Q
         dK = self.operator.matmul(Q.swapaxes(-2, -1), dscores) / self.operator.sqrt(self.d_k)  # ∂L/∂K
 

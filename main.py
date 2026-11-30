@@ -19,8 +19,9 @@ from GPT.utils.vis import MetricsLogger
 parser = argparse.ArgumentParser()
 parser.add_argument("--accelerated", type=bool, default=False)
 parser.add_argument("--custom_kernel", type=bool, default=False)
-parser.add_argument("--max-iters", type=int, default=1000)
+parser.add_argument("--max-iters", type=int, default=500)
 parser.add_argument("--label", type=str, default=None)
+parser.add_argument("--d-model", type=int, default=256)
 args = parser.parse_args()
 
 if(args.label is None):
@@ -41,7 +42,7 @@ min_lr = 3e-5
 
 n_layer = 4
 n_head = 4
-n_embd = 256
+n_embd = args.d_model
 d_ff = 4 * n_embd
 
 max_iters = args.max_iters
