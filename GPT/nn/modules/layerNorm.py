@@ -26,7 +26,6 @@ class LayerNorm(Module):
     def forward(self, X: ndarray) -> ndarray:
         mean = self.operator.mean(X, axis=-1, keepdims=True)  # (B, T, 1)
         var = self.operator.var(X, axis=-1, keepdims=True)  # (B, T, 1)
-
         X_norm = (X - mean) / self.operator.sqrt(var + self.eps)  # z-score normalization
 
         out = self.gamma * X_norm + self.beta  # (B, T, C)

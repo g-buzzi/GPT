@@ -1,5 +1,11 @@
 import cupy as cp
 import numpy as np
+import os
+import math
+
+custom_kernel = os.environ.get('GPTCustomKernel', False) == "True"
+print(f"using custom_kernel: {custom_kernel}")
+
 
 # ================== Custom Kernels
 
@@ -70,7 +76,7 @@ def custom_matmul_smem_2(A: cp.ndarray, B: cp.ndarray):
         const int threadCol = threadIdx.x % BN; 
         const int threadRow = threadIdx.x / BN;
 
-        A += blockIdx.y * BM * K;
+        A += blockIdx.y * BM * K ;
         B += blockIdx.x * BN;
         C += blockIdx.y * BM * N + blockIdx.x * BN;
 
@@ -145,10 +151,10 @@ def custom_matmul_smem_3(A: cp.ndarray, B: cp.ndarray):
 
         const int threadCol = threadIdx.x % (BN / TN);
         const int threadRow = threadIdx.x / (BN / TN);
-
-        A += blockIdx.y * BM * K;
-        B += blockIdx.x * BN;
-        C += blockIdx.y * BM * N + blockIdx.x * BN;
+        
+        A += (blockIdx.y * BM * K) + (blockIdx.z * M * K);
+        B += (blockIdx.x * BN) + (blockIdx.z * N * K);
+        C +=  (blockIdx.y * BM * N) + (blockIdx.x * BN) + (blockIdx.z * M * N);
 
         const int innerRowA = threadIdx.x / BK, innerColA = threadIdx.x % BK;
         constexpr int strideA = NT / BK;                   // rows of A per pass
@@ -192,13 +198,18 @@ def custom_matmul_smem_3(A: cp.ndarray, B: cp.ndarray):
     }"""
     matmul_kernel = cp.RawKernel(kernel_code, 'matmul_smem')
     # Matrix dimensions: A (M x K), B (K x N) -> C (M x N)
-    M = A.shape[0]
-    K = A.shape[1]
-    if K != B.shape[0]:
-        raise Exception("Matrix multiplication with different factors")
-    N = B.shape[1]
 
-    C = cp.zeros((M, N), dtype=np.float32)
+    M = A.shape[-2]
+    K = A.shape[-1]
+    if K != B.shape[-2]:
+        raise Exception("Matrix multiplication with different factors")
+    N = B.shape[-1]
+
+    BATCH = list(A.shape[:-2])
+    BATCH = math.prod(BATCH)
+    output_shape = list(A.shape[:-2]) + [ M ] + [ N ]
+
+    C = cp.zeros(output_shape, dtype=np.float32)
 
     # Configure 2D thread block and grid dimensions
     BM = 128
@@ -212,7 +223,7 @@ def custom_matmul_smem_3(A: cp.ndarray, B: cp.ndarray):
     grid_dim = (
         ( (N + BN -1) // BN ),
         ( (M + BM - 1) // BM),
-        1
+        BATCH
     )
     matmul_kernel(
         grid_dim, 
@@ -231,12 +242,13 @@ def custom_sqrt(A: cp.ndarray):
             B[i] = sqrtf(A[threadIdx.x]);
         }
     }"""
-    sqrt_kernel = cp.RawKernel(kernel_code, 'sqrt_kernel')
-    # Matrix dimensions: A (M x K), B (K x N) -> C (M x N)
-    M = A.shape[0]
-    N = A.shape[1]
+    if(isinstance(A, (float, int))):
+        return math.sqrt(A)
 
-    B = cp.zeros((M, N), dtype=np.float32)
+    sqrt_kernel = cp.RawKernel(kernel_code, 'sqrt_kernel')
+    N = [i for i in A.shape]
+    N = math.prod(N)
+    B = cp.zeros(A.shape, dtype=np.float32)
 
     # Configure 2D thread block and grid dimensions
     BLOCK_SIZE = 32
@@ -250,7 +262,7 @@ def custom_sqrt(A: cp.ndarray):
     sqrt_kernel(
         grid_dim, 
         block_dim,
-        (A, B, M * N)
+        (A, B, N)
     )
     return B
 
@@ -290,8 +302,20 @@ def custom_exp(A: cp.ndarray):
 #==================== Cupy
 
 def matmul(*args, **kwargs):
+    if custom_kernel:
+        return custom_matmul_smem_3(*args)
     #return custom_matmul_smem(*args)
     return cp.matmul(*args, **kwargs)
+
+def sqrt(*args, **kwargs):
+    #if custom_kernel:
+    #    return custom_sqrt(*args)
+    return cp.sqrt(*args, **kwargs)
+
+def exp(*args, **kwargs):
+    #if custom_kernel:
+    #    return custom_exp(*args)
+    return cp.exp(*args, **kwargs)
 
 def fromfile(*args, **kwargs):
     return cp.fromfile(*args, **kwargs)
@@ -323,9 +347,6 @@ def ones(*args, **kwargs):
 def zeros(*args, **kwargs):
     return cp.zeros(*args, **kwargs)
 
-def sqrt(*args, **kwargs):
-    return cp.sqrt(*args, **kwargs)
-
 def max(*args, **kwargs):
     return cp.max(*args, **kwargs)
 
@@ -334,9 +355,6 @@ def log(*args, **kwargs):
 
 def sum(*args, **kwargs):
     return cp.sum(*args, **kwargs)
-
-def exp(*args, **kwargs):
-    return cp.exp(*args, **kwargs)
 
 def arange(*args, **kwargs):
     return cp.arange(*args, **kwargs)

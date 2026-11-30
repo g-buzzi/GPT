@@ -18,6 +18,7 @@ from GPT.utils.vis import MetricsLogger
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--accelerated", type=bool, default=False)
+parser.add_argument("--custom_kernel", type=bool, default=False)
 parser.add_argument("--max-iters", type=int, default=1000)
 parser.add_argument("--label", type=str, default=None)
 args = parser.parse_args()
@@ -27,6 +28,9 @@ if(args.label is None):
 
 label = args.label
 accelerated = args.accelerated
+custom_kernel = args.custom_kernel
+print(custom_kernel)
+os.environ['GPTCustomKernel'] = "True" if custom_kernel else "False"
 data_dir = "data/shakespeare_char"
 out_dir = "out/char"
 
