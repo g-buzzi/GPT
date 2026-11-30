@@ -90,11 +90,11 @@ while True:
     X, Y = train_loader.get_batch()
 
     t1 = time.time()
-    logits, loss = model(X, Y)
+    logits, loss, timed_model = model(X, Y)
     t2 = time.time()
     forward_time = t2 - t1
     t1 = time.time()
-    model.backward()
+    timed_backward = model.backward()
     t2 = time.time()
     backward_time = t2 - t1
     grad_norm = clip_grad_norm(model, grad_clip) if grad_clip != 0.0 else None
@@ -106,7 +106,7 @@ while True:
     dt = t2 - t1
     print(f"Iteration finished in {dt:.2f}")
 
-    metrics.log(config, forward_time, backward_time)
+    metrics.log(config, forward_time, backward_time, timed_model, timed_backward)
 
     log_msg = monitor.log_step(iter_num, loss, get_lr(optimizer), grad_norm)
     if log_msg:

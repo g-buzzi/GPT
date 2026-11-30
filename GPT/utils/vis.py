@@ -23,6 +23,8 @@ class MetricsLogger:
         config: dict,
         forward_time: float | None = None,
         backward_time: float | None = None,
+        forward_breakdown: dict = None,
+        backward_breakdown: dict = None
     ) -> None:
         config_bytes = json.dumps(config).encode('utf-8')
         config_hash = hashlib.sha256(config_bytes).hexdigest()
@@ -30,7 +32,9 @@ class MetricsLogger:
         self.metrics["iterations"].append({
             'configHash': config_hash,
             'forwardTime': forward_time,
+            'forwardBreakdown': forward_breakdown,
             'backTime': backward_time,
+            'backwardBreakdown': backward_breakdown,
             'totalTime': forward_time + backward_time
         })
 

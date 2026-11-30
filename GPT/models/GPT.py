@@ -6,6 +6,7 @@ from ..nn.modules.module import Module
 from ..nn.modules.positional import PositionalEncoding
 from ..nn.modules.transformer import TransformerBlock
 from numpy import ndarray
+import time
 
 
 class GPT(Module):
@@ -43,25 +44,53 @@ class GPT(Module):
     ) -> ndarray | tuple[ndarray, float]:
         B, T = X.shape
 
+        t1 = time.time()
         tok_emb = self.tok_emb(X)  # (B, T, C)
+        t2 = time.time()
+        embed_time = t2 - t1
+        t1 = time.time()
         X = self.pos_emb(tok_emb)  # (B, T, C)
+        t2 = time.time()
+        pos_emb_time = t2 - t1
 
+        t1 = time.time()
         mask = self._create_causal_mask(T)  # (1, 1, T, T)
+        t2 = time.time()
+        mask_time = t2 - t1
 
+        block_time = []
         for block in self.blocks:
+            t1 = time.time()
             X = block(X, mask)  # (B, T, C)
+            t2 = time.time()
+            block_time.append(t2 - t1)
 
+        t1 = time.time()
         X = self.ln_f(X)  # (B, T, C)
+        t2 = time.time()
+        layer_norm_time = t2 - 1
+        t1 = time.time()
         logits = self.lm_head(X)  # (B, T, vocab_size)
+        t2 = time.time()
+        linear_time = t2 - t1
 
         if targets is not None:
             loss = cross_entropy_loss(logits.reshape(-1, self.vocab_size), targets.reshape(-1))
+            times = {
+                "embedding": embed_time,
+                "pos": pos_emb_time,
+                "mask": mask_time,
+                "blocks": block_time,
+                "layer_norm": layer_norm_time,
+                "linear_time": linear_time
+            }
             self.cache = {"logits": logits, "targets": targets}
-            return logits, loss
+            return logits, loss, times
 
         return logits
 
     def backward(self) -> None:
+        t1 = time.time()
         logits, targets = self.cache["logits"], self.cache["targets"]
         B, T, C = logits.shape
 
@@ -82,13 +111,35 @@ class GPT(Module):
         dlogits = dlogits.reshape(B, T, C)
 
         dX = self.lm_head.backward(dlogits)
+        t2 = time.time()
+        linear_time = t2 - t1
+        t1 = time.time()
         dX = self.ln_f.backward(dX)
+        t2 = time.time()
+        layer_norm_time = t2 - t1
 
+        block_time = []
         for block in reversed(self.blocks):
+            t1 = time.time()
             dX = block.backward(dX)
+            t2 = time.time()
+            block_time.insert(0, t2 - t1)
 
+        t1 = time.time()
         dX = self.pos_emb.backward(dX)
+        t2 = time.time()
+        pos_emb_time = t2 - t1
+        t1 = time.time()
         self.tok_emb.backward(dX)
+        t2 = time.time()
+        embed_time = t2 - t1
+        return {
+            "embedding": embed_time,
+            "pos": pos_emb_time,
+            "blocks": block_time,
+            "layer_norm": layer_norm_time,
+            "linear_time": linear_time
+        }
 
     def _create_causal_mask(self, T: int) -> ndarray:
         mask = (
