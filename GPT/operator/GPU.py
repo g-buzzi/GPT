@@ -2,7 +2,6 @@ import cupy as cp
 import numpy as np
 import os
 import math
-import random
 
 custom_kernel = os.environ.get('GPTCustomKernel', False) == "True"
 print(f"using custom_kernel: {custom_kernel}")

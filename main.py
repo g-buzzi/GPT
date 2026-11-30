@@ -15,6 +15,7 @@ from GPT.utils.training import (
     setup_logger,
 )
 from GPT.utils.vis import MetricsLogger
+import cupy as cp
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--accelerated", type=bool, default=False)
@@ -96,10 +97,14 @@ while True:
 
     t1 = time.time()
     logits, loss, timed_model = model(X, Y)
+    if(accelerated):
+        cp.cuda.Device().synchronize()
     t2 = time.time()
     forward_time = t2 - t1
     t1 = time.time()
     timed_backward = model.backward()
+    if(accelerated):
+        cp.cuda.Device().synchronize()
     t2 = time.time()
     backward_time = t2 - t1
     grad_norm = clip_grad_norm(model, grad_clip) if grad_clip != 0.0 else None
@@ -107,11 +112,10 @@ while True:
     optimizer.step()
     scheduler.step()
 
-    t2 = time.time()
-    dt = t2 - t1
+    dt = forward_time + backward_time
     print(f"Iteration finished in {dt:.2f}")
 
-    metrics.log(config, forward_time, backward_time, timed_model, timed_backward)
+    metrics.log(config, forward_time, backward_time)
 
     log_msg = monitor.log_step(iter_num, loss, get_lr(optimizer), grad_norm)
     if log_msg:
