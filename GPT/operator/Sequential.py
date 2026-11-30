@@ -16,7 +16,7 @@ def mean(*args, **kwargs):
     return np.mean(*args, **kwargs)
     
 def diff(*args, **kwargs):
-    return np.mean(*args, **kwargs)
+    return np.diff(*args, **kwargs)
 
 def random_randint(*args, **kwargs):
     return np.random.randint(*args, **kwargs)

@@ -18,7 +18,7 @@ from GPT.utils.vis import MetricsLogger
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--accelerated", type=bool, default=False)
-parser.add_argument("--max-iters", type=int, default=100)
+parser.add_argument("--max-iters", type=int, default=1000)
 parser.add_argument("--label", type=str, default=None)
 args = parser.parse_args()
 

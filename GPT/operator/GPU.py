@@ -1,10 +1,7 @@
 import cupy as cp
-import cuda
 import numpy as np
 
-def matmul(*args, **kwargs):
-    #return custom_matmul_smem(*args)
-    return cp.matmul(*args, **kwargs)
+# ================== Custom Kernels
 
 def custom_matmul_smem(A: cp.ndarray, B: cp.ndarray):
     kernel_code = """
@@ -12,26 +9,26 @@ def custom_matmul_smem(A: cp.ndarray, B: cp.ndarray):
     #define TILE 32
 
     extern "C" __global__ void matmul_smem(float *A, float *B, float *C, int M, int N, int K) {
-    __shared__ float As[TILE][TILE]; // Creates shared memory for the 32x32 block from A
-    __shared__ float Bs[TILE][TILE]; // Creates shared memory for the 32x32 block from B
+        __shared__ float As[TILE][TILE]; // Creates shared memory for the 32x32 block from A
+        __shared__ float Bs[TILE][TILE]; // Creates shared memory for the 32x32 block from B
 
-    int row = blockIdx.y * TILE + threadIdx.y; // Decides wich row of C this thread calculates
-    int col = blockIdx.x * TILE + threadIdx.x; // Decides wich column of C this thread calculates
-    float sum = 0.0f;
+        int row = blockIdx.y * TILE + threadIdx.y; // Decides wich row of C this thread calculates
+        int col = blockIdx.x * TILE + threadIdx.x; // Decides wich column of C this thread calculates
+        float sum = 0.0f;
 
-    for (int t = 0; t < K; t += TILE) {
-        // Cooperative load: each thread loads one element
-        // Creates a loading request, that gets bundled for all threads
-        As[threadIdx.y][threadIdx.x] = A[row * K + t + threadIdx.x];
-        Bs[threadIdx.y][threadIdx.x] = B[(t + threadIdx.y) * N + col];
-        __syncthreads(); // Syncs, so that all of As and Bs has loaded
+        for (int t = 0; t < K; t += TILE) {
+            // Cooperative load: each thread loads one element
+            // Creates a loading request, that gets bundled for all threads
+            As[threadIdx.y][threadIdx.x] = A[row * K + t + threadIdx.x];
+            Bs[threadIdx.y][threadIdx.x] = B[(t + threadIdx.y) * N + col];
+            __syncthreads(); // Syncs, so that all of As and Bs has loaded
 
-        // Compute from shared memory
-        for (int k = 0; k < TILE; k++)
-            sum += As[threadIdx.y][k] * Bs[k][threadIdx.x];
-        __syncthreads();
-    }
-    C[row * N + col] = sum;
+            // Compute from shared memory
+            for (int k = 0; k < TILE; k++)
+                sum += As[threadIdx.y][k] * Bs[k][threadIdx.x];
+            __syncthreads();
+        }
+        C[row * N + col] = sum;
     }"""
     matmul_kernel = cp.RawKernel(kernel_code, 'matmul_smem')
     # Matrix dimensions: A (M x K), B (K x N) -> C (M x N)
@@ -67,40 +64,40 @@ def custom_matmul_smem_2(A: cp.ndarray, B: cp.ndarray):
     #define TM 8 
 
     extern "C" __global__ void matmul_smem(float *A, float *B, float *C, int M, int N, int K) {
-     __shared__ float As[BM * BK];
-     __shared__ float Bs[BK * BN];
+        __shared__ float As[BM * BK];
+        __shared__ float Bs[BK * BN];
 
-  const int threadCol = threadIdx.x % BN;
-  const int threadRow = threadIdx.x / BN;
+        const int threadCol = threadIdx.x % BN; 
+        const int threadRow = threadIdx.x / BN;
 
-  A += blockIdx.y * BM * K;
-  B += blockIdx.x * BN;
-  C += blockIdx.y * BM * N + blockIdx.x * BN;
+        A += blockIdx.y * BM * K;
+        B += blockIdx.x * BN;
+        C += blockIdx.y * BM * N + blockIdx.x * BN;
 
-  // With these sizes BM*BK == BK*BN == blockDim.x, one element per thread each.
-  const int innerColA = threadIdx.x % BK, innerRowA = threadIdx.x / BK;
-  const int innerColB = threadIdx.x % BN, innerRowB = threadIdx.x / BN;
+        // With these sizes BM*BK == BK*BN == blockDim.x, one element per thread each.
+        const int innerColA = threadIdx.x % BK, innerRowA = threadIdx.x / BK;
+        const int innerColB = threadIdx.x % BN, innerRowB = threadIdx.x / BN;
 
-  float acc[TM] = {0.0f};
-  for (int bk = 0; bk < K; bk += BK) {
-    As[innerRowA * BK + innerColA] = A[innerRowA * K + innerColA];
-    Bs[innerRowB * BN + innerColB] = B[innerRowB * N + innerColB];
-    __syncthreads();
-    A += BK;
-    B += BK * N;
+        float acc[TM] = {0.0f};
+        for (int bk = 0; bk < K; bk += BK) {
+            As[innerRowA * BK + innerColA] = A[innerRowA * K + innerColA];
+            Bs[innerRowB * BN + innerColB] = B[innerRowB * N + innerColB];
+            __syncthreads();
+            A += BK;
+            B += BK * N;
 
-    for (int k = 0; k < BK; ++k) {
-      const float b = Bs[k * BN + threadCol];        // one load, reused TM times
-      #pragma unroll
-      for (int i = 0; i < TM; ++i)
-        acc[i] += As[(threadRow * TM + i) * BK + k] * b;
-    }
-    __syncthreads();
-  }
-  for (int i = 0; i < TM; ++i) {
-    float* c = &C[(threadRow * TM + i) * N + threadCol];
-    *c = acc[i];
-  }
+            for (int k = 0; k < BK; ++k) {
+            const float b = Bs[k * BN + threadCol];        // one load, reused TM times
+            #pragma unroll
+            for (int i = 0; i < TM; ++i)
+                acc[i] += As[(threadRow * TM + i) * BK + k] * b;
+            }
+            __syncthreads();
+        }
+        for (int i = 0; i < TM; ++i) {
+            float* c = &C[(threadRow * TM + i) * N + threadCol];
+            *c = acc[i];
+        }
 }"""
     matmul_kernel = cp.RawKernel(kernel_code, 'matmul_smem')
     # Matrix dimensions: A (M x K), B (K x N) -> C (M x N)
@@ -224,6 +221,77 @@ def custom_matmul_smem_3(A: cp.ndarray, B: cp.ndarray):
     )
     return C
 
+def custom_sqrt(A: cp.ndarray):
+    kernel_code = """
+    extern "C" __global__ void sqrt_kernel(float *A, float *B, int N) {
+        int idx = threadIdx.x + (blockIdx.x * blockDim.x);
+        int stride = (blockDim.x * gridDim.x);
+
+        for (int i = idx; i < N; i += stride){
+            B[i] = sqrtf(A[threadIdx.x]);
+        }
+    }"""
+    sqrt_kernel = cp.RawKernel(kernel_code, 'sqrt_kernel')
+    # Matrix dimensions: A (M x K), B (K x N) -> C (M x N)
+    M = A.shape[0]
+    N = A.shape[1]
+
+    B = cp.zeros((M, N), dtype=np.float32)
+
+    # Configure 2D thread block and grid dimensions
+    BLOCK_SIZE = 32
+    GRID_SIZE = 256
+    block_dim = (BLOCK_SIZE, 1, 1)
+    grid_dim = (
+        (GRID_SIZE),
+        1,
+        1
+    )
+    sqrt_kernel(
+        grid_dim, 
+        block_dim,
+        (A, B, M * N)
+    )
+    return B
+
+def custom_exp(A: cp.ndarray):
+    kernel_code = """
+    extern "C" __global__ void exp_kernel(float *A, float *B, int N) {
+        int idx = threadIdx.x + (blockIdx.x * blockDim.x);
+        int stride = (blockDim.x * gridDim.x);
+
+        for (int i = idx; i < N; i += stride){
+            B[i] = expf(A[threadIdx.x]);
+        }
+    }"""
+    exp_kernel = cp.RawKernel(kernel_code, 'exp_kernel')
+    # Matrix dimensions: A (M x K), B (K x N) -> C (M x N)
+    M = A.shape[0]
+    N = A.shape[1]
+
+    B = cp.zeros((M, N), dtype=np.float32)
+
+    # Configure 2D thread block and grid dimensions
+    BLOCK_SIZE = 32
+    GRID_SIZE = 256
+    block_dim = (BLOCK_SIZE, 1, 1)
+    grid_dim = (
+        (GRID_SIZE),
+        1,
+        1
+    )
+    exp_kernel(
+        grid_dim, 
+        block_dim,
+        (A, B, M * N)
+    )
+    return B
+
+#==================== Cupy
+
+def matmul(*args, **kwargs):
+    #return custom_matmul_smem(*args)
+    return cp.matmul(*args, **kwargs)
 
 def fromfile(*args, **kwargs):
     return cp.fromfile(*args, **kwargs)
@@ -238,7 +306,7 @@ def mean(*args, **kwargs):
     return cp.mean(*args, **kwargs)
     
 def diff(*args, **kwargs):
-    return cp.mean(*args, **kwargs)
+    return cp.diff(*args, **kwargs)
 
 def random_randint(*args, **kwargs):
     return cp.random.randint(*args, **kwargs)

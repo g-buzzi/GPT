@@ -65,5 +65,5 @@ class Adam(Optimizer):
                 v_hat = self.v[i][param_key] / (1 - self.beta2**self.t)  # v̂_t  = v_t / (1 - β2^t)
 
                 params[param_key] -= (
-                    self.learning_rate * m_hat / (self.operator.sqrt(v_hat) + self.eps)
+                    self.lr * m_hat / (self.operator.sqrt(v_hat) + self.eps)
                 )  # θ_t = θ_{t-1} - learning_rate * m̂_t / (sqrt(v̂_t) + eps)

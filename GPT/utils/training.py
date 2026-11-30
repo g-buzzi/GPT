@@ -29,7 +29,7 @@ def clip_grad_norm(model: Module, max_norm: float, accelerated: bool = False) ->
 
     for _, grad in grads.items():
         if grad is not None:
-            param_norm = float(operator.linalg.norm(grad))
+            param_norm = float(operator.linalg_norm(grad))
             total_norm += param_norm**2
 
     total_norm = float(operator.sqrt(total_norm))
