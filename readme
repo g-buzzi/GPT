@@ -1,3 +1,5 @@
 Código sequencial adaptado de: https://github.com/codiceSpaghetti/numpyGPT.
 
 A forma mais simples de execução é seguindo os passos disponíveis em ``GPT.ipynb`` no Google COLAB.
+
+Os códigos específicos da aceleração de GPU estão em ``GPT/operator/GPU.py``, estando no início do arquivo.

@@ -25,10 +25,10 @@ matmul_smem(const float* __restrict__ A, const float* __restrict__ B,
     __shared__ __align__(16) float As[BM * BK]; // Cria um espaço de memória compartilhada para armazer a memória do warp
     __shared__ __align__(16) float Bs[BK * BN];
 
-    const int threadCol = threadIdx.x % (BN / TN); // A coluna desta grade pela qual a thread é responsável.
-    const int threadRow = threadIdx.x / (BN / TN);
+    const int threadCol = threadIdx.x % (BN / TN); // A primeira coluna pela qual a thread é responsável.
+    const int threadRow = threadIdx.x / (BN / TN); // A primeira linha pela qual a thread é responsável.
 
-    // Offsets em 64 bits; Inicializa os blocos no Batch (strides) e colunas corretas
+    // Offsets em 64 bits; Inicializa os blocos no Batch (strides) e colunas/linhas corretas
     const long long z = blockIdx.z;
     A += z * strideA + (long long)blockIdx.y * BM * K;
     B += z * strideB + (long long)blockIdx.x * BN;
@@ -36,15 +36,17 @@ matmul_smem(const float* __restrict__ A, const float* __restrict__ B,
 
     const int innerRowA = threadIdx.x / BK;
     const int innerColA = threadIdx.x % BK;
-    constexpr int strideAload = NT / BK;   // 32 linhas de A por passada
+    constexpr int strideAload = NT / BK;   // Linhas de A por passada
     const int innerRowB = threadIdx.x / BN;
     const int innerColB = threadIdx.x % BN;
-    constexpr int strideBload = NT / BN;   // 2 linhas de B por passada
+    constexpr int strideBload = NT / BN;   // Linhas de B por passada
 
-    float acc[TM * TN] = {0.0f};
-    float regM[TM], regN[TN];
+    float acc[TM * TN] = {0.0f}; // Acumulador para calcular todos os resultados da saída.
+    float regM[TM], regN[TN]; // Registros para armazenar os valores relevantes da memória compartilhada.
 
+    // Para cada bloco 
     for (int bk = 0; bk < K; bk += BK) {
+        // Carregar em memória compartilhada As os valores de A de forma cooperativa
         for (int off = 0; off < BM; off += strideAload) {
             int r = innerRowA + off;
             int globalRow = blockIdx.y * BM + r;
@@ -53,6 +55,7 @@ matmul_smem(const float* __restrict__ A, const float* __restrict__ B,
                 (globalRow < M && globalCol < K) ? A[(long long)r * K + innerColA] : 0.0f;
         }
 
+        // Carregar em memória compartilhada Bs os valores de B de forma cooperativa
         for (int off = 0; off < BK; off += strideBload) {
             int r = innerRowB + off;
             int globalRow = bk + r;
@@ -62,9 +65,11 @@ matmul_smem(const float* __restrict__ A, const float* __restrict__ B,
         }
 
         __syncthreads();
+        // Avançar posição de A e B para a próxima passada.
         A += BK;
         B += (long long)BK * N;
 
+        // Realiza as consultas a memória compartilhada e preenchimento do acumulador com unroll, executando essas consultas em paralelo
         #pragma unroll
         for (int k = 0; k < BK; ++k) {
             #pragma unroll
@@ -83,6 +88,7 @@ matmul_smem(const float* __restrict__ A, const float* __restrict__ B,
         __syncthreads();
     }
 
+    // Preenche o bloco de C pelo qual a thread é responsável com os valores do acumulador
     #pragma unroll
     for (int i = 0; i < TM; ++i) {
         int row = threadRow * TM + i;
@@ -102,29 +108,29 @@ _matmul_kernel = cp.RawKernel(_MATMUL_KERNEL_CODE, "matmul_smem")
 
 
 def custom_matmul_smem(A: cp.ndarray, B: cp.ndarray):
+     # Valores utilizados para fazer o 2D-Tilling. BM, BN, BK definem as dimensões de leitura. TM e TN definem quanto cada thread processa da saída.
     _BM, _BN, _BK, _TM, _TN = 128, 128, 8, 8, 8
-    _MAX_GRID_Z = 65535
+    _MAX_GRID_Z = 65535 #Tamanho máximo da dimensão Z do grid. Limita o tamanho de matrix que podemos processar simultaneamente.
     if A.ndim < 2 or B.ndim < 2:
         raise ValueError("A e B precisam ter pelo menos 2 dimensões")
 
-    M, K = A.shape[-2:]
+    M, K = A.shape[-2:] # As dimensões da multiplicação em si vem das duas últimas dimensões de A e B
     if K != B.shape[-2]:
         raise ValueError(f"Dimensões incompatíveis: A {A.shape} x B {B.shape}")
     N = B.shape[-1]
 
-    batch_shape = tuple(np.broadcast_shapes(A.shape[:-2], B.shape[:-2]))
-    BATCH = math.prod(batch_shape)
+    batch_shape = tuple(np.broadcast_shapes(A.shape[:-2], B.shape[:-2])) #O formato do batch depende das outras dimensões (Sem contar as duas últimas)
+    BATCH = math.prod(batch_shape) 
     output_shape = batch_shape + (M, N)
 
     if BATCH == 0 or M == 0 or N == 0:
         return cp.zeros(output_shape, dtype=cp.float32)
 
-    # O kernel exige float32 contíguo
+    # Converte para um array contínuo, evitando problema com operações de transposição.
     A = cp.ascontiguousarray(A, dtype=cp.float32)
     B = cp.ascontiguousarray(B, dtype=cp.float32)
 
-    # Batch: stride 0 quando o operando é 2D (broadcast sem cópia);
-    # se os batches forem diferentes e não triviais, faz broadcast com cópia.
+    # Formata os arrays e retorna o tamnho do stride de cada Matrix (A e B) a serem multiplicadas
     def prep(X, rows, cols):
         if X.ndim == 2:
             return X, 0
@@ -135,9 +141,11 @@ def custom_matmul_smem(A: cp.ndarray, B: cp.ndarray):
     A3, sA = prep(A, M, K)
     B3, sB = prep(B, K, N)
 
+    # Inícia um Array de saída C
     C = cp.empty((BATCH, M, N), dtype=cp.float32)
 
-    block_dim = ((_BM * _BN) // (_TM * _TN), 1, 1)
+    # Calcula a quantidade de threads, pela dimensão do bloco de leitura dividido pela dimensão de escrita por thread.
+    block_dim = ((_BM * _BN) // (_TM * _TN), 1, 1) 
 
     # grid.z é limitado a 65535: processa o batch em blocos
     for start in range(0, BATCH, _MAX_GRID_Z):
